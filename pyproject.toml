@@ -9,7 +9,7 @@ description = "Extract structured, confidence-checked fields from PDF (text or s
 requires-python = ">=3.10"
 license = {text = "MIT"}
 dependencies = [
-  "anthropic>=2.0",
+  "anthropic>=2.0,<3",
   "pdfplumber>=0.11",
   "pypdf>=5.0",
   "pytesseract>=0.3.10",
