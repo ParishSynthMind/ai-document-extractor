@@ -2,6 +2,8 @@
 
 Turns PDFs (digital or scanned), Word files and Excel/CSV files into clean, structured data. You pick a document type (invoice, permit application, staff credential, or your own), Claude pulls out the fields as strict JSON, and every field comes back with a confidence level and the exact snippet of the document it was read from. Code then checks each answer against the document, and anything doubtful goes on a "needs review" list. The results can fill a PDF form, add a row to an Excel sheet, go into a CSV for a whole folder at once, or become a Bill in QuickBooks Online (see [QuickBooks Online add-on](#quickbooks-online-add-on)) or a draft bill in Xero (see [Xero add-on](#xero-add-on)).
 
+**Status:** tested live with Claude on invented sample documents (1 November 2026), and the QuickBooks Online and Xero features were run live against an Intuit sandbox company and Xero's Demo Company only. No real client documents and no production QuickBooks or Xero company have been used.
+
 ![A scanned invoice read with OCR, and the form Claude filled from it with doubtful fields boxed](media/scan-to-review-form.png)
 
 *A real run on 1 November 2026. Left: a deliberately rough, image-only scan (tilted, speckled, with a smudge over the PO number). Right: the accounts-payable form filled from it, with the review copy's boxes. Red means a person must check it, amber means medium confidence. The smudged PO number was left blank and flagged, not guessed.*
