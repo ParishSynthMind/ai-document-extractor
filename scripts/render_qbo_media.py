@@ -43,7 +43,7 @@ def readback_page(bills: dict) -> str:
     return f"""<html><body style="margin:0;background:#f6f8fa;font-family:{FONT}">
 <div id="wrap" style="display:inline-block;width:900px;padding:26px 32px">
 <div style="font-size:22px;font-weight:700">Bills created in a QuickBooks Online sandbox company</div>
-<div style="font-size:14px;color:#555;margin:4px 0 16px">Real run, 4 November 2026. Invoices read by Claude,
+<div style="font-size:14px;color:#555;margin:4px 0 16px">Real run, 4 November 2026. Invoices read by the AI,
 checked in code, pushed through the Accounting API v3, then each Bill read back by id.</div>
 {cards}</div></body></html>"""
 
