@@ -318,6 +318,18 @@ Each new guard was also broken on purpose to check the tests notice (record neve
 - A crash in the instant between the accounting system accepting the bill and this tool writing the record would leave the bill without a record; the vendor-plus-number lookup would still catch a re-push.
 - The total check can only compare figures the model read; it can't know if the invoice itself is wrong.
 
+## Time saved
+
+**25 invoices: about an hour by hand, under 4 minutes with the build.** *Demo data.*
+
+Measured on 6 December 2026 with 25 invented US supplier invoices (75 line items) read by the AI and pushed as draft bills into Xero's Demo Company. No client documents.
+
+- **Build, end to end:** 158.5 s for the AI to read and check all 25, then 71.5 s to create the bills in Xero (that includes 17 s waiting on Xero's rate limit). Total 230 s, about 3.8 minutes, measured with a clock.
+- **23 of 25 became draft bills with nobody touching them.** 2 were held for a person to review (the AI marked a field low confidence), which is the design, not a failure. Reviewing 2 by hand adds a few minutes on top.
+- **By hand, estimated (not timed on a person):** 25 invoices, 425 fields, 3,807 characters to type. Per invoice: 20 s to open and read, 15 s to start a new bill and pick the supplier, 3 s per field, typing at 40 words per minute, 30 s to check and save. That is about 2.7 minutes each, about 67 minutes for 25.
+
+The test bills were deleted from the Demo Company afterwards. The batch generator is [`scripts/make_timing_batch.py`](scripts/make_timing_batch.py). The by-hand figure is a stated model, so treat the saving as "roughly an hour versus a few minutes", not a precise ratio.
+
 ## Limitations
 
 - OCR quality sets the ceiling on scans. Very poor scans, handwriting and photos taken at an angle will produce more review items. Tesseract is free and local; a cloud OCR service would read rough scans better.
