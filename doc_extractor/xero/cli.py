@@ -23,6 +23,7 @@ from pathlib import Path
 
 from ..extract import ExtractionResult
 from ..quickbooks.line_items import LineItem
+from ..safety import PostedLedger
 from .bills import STATUSES, XeroBillPusher, load_xero_rules, plan_xero_bill, summary_text
 from .client import RateLimited, ReauthorisationNeeded, XeroClient, XeroError
 
@@ -39,6 +40,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--review-file", default=None, help="CSV held invoices are appended to "
                                                        "(default <out-dir>/review_list.csv)")
     p.add_argument("--accounts", default=str(DEFAULT_ACCOUNTS), help="account mapping YAML")
+    p.add_argument("--ledger", default=None, help="record of invoices already posted, one JSON line each "
+                                                  "(default <out-dir>/posted_ledger.jsonl; use the same file on every run)")
     p.add_argument("--status", choices=STATUSES, default="DRAFT", help="bill status in Xero (default DRAFT)")
     p.add_argument("--label", default="", help="text put at the start of each bill's history note")
     p.add_argument("--store", choices=["keychain", "file"], default=os.environ.get("XERO_TOKEN_STORE", "file"),
@@ -134,7 +137,8 @@ def main(argv: list[str] | None = None, client=None, field_extractor=None, line_
     if not args.dry_run and client is None:
         client = XeroClient(make_store(args))
     pusher = XeroBillPusher(client, rules, review_file=args.review_file or out_dir / "review_list.csv",
-                            label=args.label, status=args.status)
+                            label=args.label, status=args.status,
+                            ledger=PostedLedger(args.ledger or out_dir / "posted_ledger.jsonl"))
 
     outcomes, failed = [], 0
     for name in args.inputs:

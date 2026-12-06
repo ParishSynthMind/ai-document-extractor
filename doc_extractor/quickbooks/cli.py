@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 from ..extract import ExtractionResult
+from ..safety import PostedLedger
 from ..schemas import load_schema
 from .bills import BillPusher, load_account_rules, plan_bill, summary_text
 from .client import QBOClient, QBOError, ReauthorisationNeeded
@@ -35,6 +36,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--review-file", default=None, help="CSV that held invoices are appended to "
                                                        "(default <out-dir>/review_list.csv)")
     p.add_argument("--accounts", default=str(DEFAULT_ACCOUNTS), help="account mapping YAML")
+    p.add_argument("--ledger", default=None, help="record of invoices already posted, one JSON line each "
+                                                  "(default <out-dir>/posted_ledger.jsonl; use the same file on every run)")
     p.add_argument("--home-currency", default="USD", help="dry run only: the company's home currency")
     p.add_argument("--label", default="", help="text put at the start of each Bill's private note")
     p.add_argument("--environment", choices=["sandbox", "production"], default="sandbox")
@@ -90,7 +93,8 @@ def main(argv: list[str] | None = None, client=None, field_extractor=None, line_
     rules = load_account_rules(args.accounts)
     if not args.dry_run and client is None:
         client = QBOClient(make_store(args), args.environment)
-    pusher = BillPusher(client, rules, review_file=args.review_file or out_dir / "review_list.csv", label=args.label)
+    pusher = BillPusher(client, rules, review_file=args.review_file or out_dir / "review_list.csv", label=args.label,
+                        ledger=PostedLedger(args.ledger or out_dir / "posted_ledger.jsonl"))
 
     outcomes, failed = [], 0
     for name in args.inputs:

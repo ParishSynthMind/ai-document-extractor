@@ -24,6 +24,7 @@ from pathlib import Path
 
 import yaml
 
+from ..safety import PostedLedger, check_totals
 from .client import quote
 from .line_items import LineItem
 
@@ -36,6 +37,7 @@ EXPENSE_TYPES = {"Expense", "Other Expense", "Cost of Goods Sold"}
 DOC_NUMBER_MAX = 21  # QuickBooks' limit for Bill.DocNumber
 VENDOR_NAME_MAX = 100
 TOLERANCE = 0.01
+POSTED = "quickbooks"
 
 
 @dataclass
@@ -144,14 +146,7 @@ def plan_bill(result, line_items: list[LineItem], rules: AccountRules, home_curr
     for i, li in enumerate(line_items, start=1):
         if li.confidence == "low":
             holds.append(f"line {i} '{li.description[:40]}': {'; '.join(li.checks) or 'low confidence'}")
-    line_sum = round(sum(li.amount for li in line_items if isinstance(li.amount, (int, float))), 2)
-    expected_net = subtotal if isinstance(subtotal, (int, float)) else (
-        total - (tax or 0) if isinstance(total, (int, float)) else None)
-    if line_items and expected_net is not None and abs(line_sum - expected_net) > TOLERANCE:
-        holds.append(f"line items add up to {line_sum:.2f} but the invoice's net amount is {expected_net:.2f}")
-    if isinstance(total, (int, float)) and isinstance(subtotal, (int, float)):
-        if abs(subtotal + (tax or 0) - total) > TOLERANCE:
-            holds.append(f"subtotal {subtotal:.2f} + tax {tax or 0:.2f} does not equal total {total:.2f}")
+    holds.extend(check_totals(line_items, subtotal, tax, total))
 
     lines = []
     for li in line_items:
@@ -199,8 +194,9 @@ def append_review_list(path: str | Path, plan: BillPlan) -> None:
 
 class BillPusher:
     def __init__(self, client, rules: AccountRules, review_file: str | Path | None = None,
-                 label: str = "", source: str = "ai-document-extractor"):
+                 label: str = "", source: str = "ai-document-extractor", ledger: PostedLedger | None = None):
         self.client = client
+        self.ledger = ledger
         self.rules = rules
         self.review_file = review_file
         self.label = label
@@ -254,6 +250,16 @@ class BillPusher:
                                         refs, self._private_note(plan))
             return out
 
+        scope = f"quickbooks:{self.client.realm_id}"
+        if self.ledger:
+            prior = self.ledger.find(scope, plan.vendor, plan.doc_number, plan.txn_date, plan.total)
+            if prior:
+                out.status = "duplicate"
+                out.bill_id = prior["record_id"]
+                out.reasons = [f"already posted: this invoice went in as Bill {prior['record_id']} on "
+                               f"{prior['posted_at']} (posted-invoice record); nothing created"]
+                return out
+
         vendor = self.find_vendor(plan.vendor)
         if vendor:
             dup = self.find_duplicate(vendor["Id"], plan.doc_number)
@@ -293,6 +299,9 @@ class BillPusher:
         created = self.client.create("Bill", out.payload)
         out.bill_id = created["Id"]
         out.status = "created"
+        if self.ledger:  # written as soon as the Bill exists, before the read-back can fail
+            self.ledger.record(scope, plan.vendor, plan.doc_number, plan.txn_date, plan.total, POSTED,
+                               created["Id"])
 
         back = self.client.read("Bill", created["Id"])
         out.readback = back

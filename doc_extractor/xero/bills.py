@@ -29,6 +29,7 @@ import yaml
 
 from ..quickbooks.bills import BILL_FIELDS, REQUIRED_FOR_BILL, TOLERANCE, append_review_list
 from ..quickbooks.line_items import LineItem
+from ..safety import PostedLedger, check_totals
 
 EXPENSE_TYPES = {"EXPENSE", "OVERHEADS", "DIRECTCOSTS"}
 TEXT_MAX = 255  # Xero's limit for InvoiceNumber and Contact Name
@@ -176,14 +177,7 @@ def plan_xero_bill(result, line_items: list[LineItem], rules: XeroRules) -> Xero
     for i, li in enumerate(line_items, start=1):
         if li.confidence == "low":
             holds.append(f"line {i} '{li.description[:40]}': {'; '.join(li.checks) or 'low confidence'}")
-    line_sum = round(sum(li.amount for li in line_items if isinstance(li.amount, (int, float))), 2)
-    expected_net = subtotal if isinstance(subtotal, (int, float)) else (
-        total - (tax or 0) if isinstance(total, (int, float)) else None)
-    if line_items and expected_net is not None and abs(line_sum - expected_net) > TOLERANCE:
-        holds.append(f"line items add up to {line_sum:.2f} but the invoice's net amount is {expected_net:.2f}")
-    if isinstance(total, (int, float)) and isinstance(subtotal, (int, float)):
-        if abs(subtotal + (tax or 0) - total) > TOLERANCE:
-            holds.append(f"subtotal {subtotal:.2f} + tax {tax or 0:.2f} does not equal total {total:.2f}")
+    holds.extend(check_totals(line_items, subtotal, tax, total))
 
     lines = []
     for li in line_items:
@@ -240,7 +234,8 @@ def _num(value) -> float | None:
 
 class XeroBillPusher:
     def __init__(self, client, rules: XeroRules, review_file: str | Path | None = None, label: str = "",
-                 source: str = "ai-document-extractor", status: str = "DRAFT"):
+                 source: str = "ai-document-extractor", status: str = "DRAFT",
+                 ledger: PostedLedger | None = None):
         if status not in STATUSES:
             raise ValueError(f"status must be one of {STATUSES}")
         self.client = client
@@ -249,6 +244,7 @@ class XeroBillPusher:
         self.label = label
         self.source = source
         self.status = status
+        self.ledger = ledger
         self._org: dict | None = None
         self._accounts: dict[str, dict] | None = None
         self._rates: dict[str, dict] | None = None
@@ -316,6 +312,16 @@ class XeroBillPusher:
             out.notes.append("not checked in a dry run: base currency, account codes, tax rate, duplicates")
             return out
 
+        scope = f"xero:{self.client.tenant_id}"
+        if self.ledger:
+            prior = self.ledger.find(scope, plan.contact, plan.invoice_number, plan.date, plan.total)
+            if prior:
+                out.status = "duplicate"
+                out.invoice_id = prior["record_id"]
+                out.reasons = [f"already posted: this invoice went in as bill {prior['record_id']} on "
+                               f"{prior['posted_at']} (posted-invoice record); nothing created"]
+                return out
+
         base = self.organisation().get("BaseCurrency")
         if plan.currency and base and plan.currency.upper() != base.upper():
             return self._hold(out, plan, [f"currency: invoice is {plan.currency}, the organisation's base currency "
@@ -370,6 +376,9 @@ class XeroBillPusher:
         created = self.client.create_invoice(out.payload)
         out.invoice_id = created["InvoiceID"]
         out.status = "created"
+        if self.ledger:  # written as soon as the bill exists, before the history note or read-back can fail
+            self.ledger.record(scope, plan.contact, plan.invoice_number, plan.date, plan.total, "xero",
+                               out.invoice_id)
         for w in created.get("Warnings") or []:
             out.notes.append(f"Xero warning: {w.get('Message')}")
         try:
