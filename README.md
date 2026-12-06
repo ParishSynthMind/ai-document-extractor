@@ -101,11 +101,11 @@ All invented: fake companies, fake people, fake numbers. `samples/make_samples.p
 ## Tests
 
 ```bash
-pytest          # 121 tests, Claude, QuickBooks and Xero mocked, no keys needed
+pytest          # 150 tests, Claude, QuickBooks and Xero mocked, no keys needed
 ruff check .    # lint
 ```
 
-They cover schema loading and validation, the strict JSON schema sent to Claude, every loader (including a real Tesseract OCR test, skipped if Tesseract isn't installed), each check in the verification step, form filling and the review copy's boxes, Excel rows and colours, batch CSV with a failing file, the CLI, and the shape of the Claude request. The QuickBooks tests (29 of them) and the Xero tests (55) run against a fake QuickBooks and a fake Xero over HTTP; see the add-on sections. GitHub Actions runs lint and tests on every push with Tesseract installed and no secrets.
+They cover schema loading and validation, the strict JSON schema sent to Claude, every loader (including a real Tesseract OCR test, skipped if Tesseract isn't installed), each check in the verification step, form filling and the review copy's boxes, Excel rows and colours, batch CSV with a failing file, the CLI, and the shape of the Claude request. The QuickBooks tests (29 of them) and the Xero tests (55) run against a fake QuickBooks and a fake Xero over HTTP; see the add-on sections. The 29 safe-posting tests are described under [Safe posting](#safe-posting). GitHub Actions runs lint and tests on every push with Tesseract installed and no secrets.
 
 ## Tested live
 
@@ -288,6 +288,36 @@ Before the live run: **55 tests against a fake Xero** over HTTP, built to the re
 - **Attaching the PDF to the bill**, approving, or paying it. Not built.
 - **A certified Xero app.** New Xero apps start on the starter tier: up to 5 connected organisations and 1,000 API calls per organisation per day. Selling this widely needs a higher tier, and the Xero App Store needs certification.
 
+## Safe posting
+
+Two guards sit in front of both the QuickBooks and the Xero push, so a wrong invoice is stopped and a right one is never entered twice. They are in [`doc_extractor/safety.py`](doc_extractor/safety.py) and are shared by both add-ons.
+
+**What was already there before this section:** held-for-review when a field is missing or low confidence; a check that the line items match the subtotal and that subtotal + tax matches the total; a lookup in QuickBooks or Xero for a bill from the same supplier with the same invoice number; a read-back of the posted total.
+
+**What this section added:**
+
+- **Totals check, with a reason.** Before anything is sent, the line items plus tax are compared with the invoice's printed total. A mismatch holds the invoice on the review list (`review_list.csv`) with the reason in plain words, for example `line items add up to 1530.00 but the invoice's net amount is 1900.00` (a line missing). One cent of rounding is allowed on the printed figures; the line sum gets an extra half cent per additional line, because each line is rounded to the cent on its own. A line with no readable amount holds the invoice too. The same function now serves both add-ons (before, each had its own copy of the logic).
+- **A record of every posted invoice.** Each successful post is written to `posted_ledger.jsonl` (one JSON line, flushed to disk with a file lock, so two runs at once don't lose a line) the moment the bill exists. The key is the accounting company + supplier + invoice number + invoice date + total to the cent, ignoring letter case and spacing. A later push of the same invoice is refused with `already posted: this invoice went in as Bill 148 on <time>`, in the same run or any later run, on both the QuickBooks and Xero paths. Because it is a local record, it also catches the case where the accounting system's own lookup comes back empty (the bill was deleted there, or the supplier name was matched differently).
+- **Different invoices still go through.** A similar number (`SR-10482` and `SR-10482A`) or the same invoice for a different company is a different key. The older vendor-plus-number lookup in QuickBooks or Xero still runs afterwards, so a revised invoice that reuses a number with other figures is still stopped there.
+- **A failed push leaves no record.** If QuickBooks or Xero rejects the bill, nothing is written, so the invoice can be fixed and pushed again.
+
+Where the record lives: `<out-dir>/posted_ledger.jsonl` by default, or `--ledger PATH` (on `qbo-push` and `xero-push`). Use the same file on every run for the same company; the key includes the company, so one file can serve several. If the file is damaged (a line that isn't valid JSON), the push stops with a message instead of carrying on without it.
+
+**Proven:** 29 new tests (150 in the repo, all passing, lint clean), against the same fake QuickBooks and fake Xero as the add-on tests:
+
+- totals: match, mismatch, no subtotal printed, one cent of rounding allowed and two refused, 30 rounded lines, a missing line out of three, an unreadable line, and the same checks through both planners with nothing posted when held;
+- never twice: the same invoice twice in one run, across two runs (with the accounting system's lookup emptied to prove the record alone stops it), a retry after a rejected push, a similar number, the same supplier and number with other figures, a different company, a dry run (never reads or writes the record), and both command lines end to end;
+- the record itself: key ignores case and spacing but not figures, survives a new object, damaged file refused, 40 writers at once lose nothing.
+
+Each new guard was also broken on purpose to check the tests notice (record never written, record never read, totals check removed): 8 or 9 tests failed each time.
+
+**Not proven:**
+
+- None of this has been run against the live Intuit sandbox or Xero Demo Company; the live runs above (4 and 5 November 2026) are from before it was added.
+- The record is a local file. If it is deleted or a run uses a different `--ledger` path, only the old vendor-plus-number lookup protects you.
+- A crash in the instant between the accounting system accepting the bill and this tool writing the record would leave the bill without a record; the vendor-plus-number lookup would still catch a re-push.
+- The total check can only compare figures the model read; it can't know if the invoice itself is wrong.
+
 ## Limitations
 
 - OCR quality sets the ceiling on scans. Very poor scans, handwriting and photos taken at an angle will produce more review items. Tesseract is free and local; a cloud OCR service would read rough scans better.
@@ -301,7 +331,7 @@ Before the live run: **55 tests against a fake Xero** over HTTP, built to the re
 
 - The API key is read from the environment only. `.env` is git-ignored and `.env.example` holds a placeholder.
 - Document text goes to the Anthropic API for extraction. For sensitive documents, check that fits the client's data rules before use.
-- The tool never sends, approves or pays anything. The QuickBooks add-on creates Bills (unpaid, for a person to approve and pay) and the Xero add-on creates DRAFT (or SUBMITTED) bills; approving is refused in code.
+- The tool never sends, approves or pays anything, and never posts the same invoice twice (see [Safe posting](#safe-posting)). The QuickBooks add-on creates Bills (unpaid, for a person to approve and pay) and the Xero add-on creates DRAFT (or SUBMITTED) bills; approving is refused in code.
 - QuickBooks and Xero credentials come from the Keychain or the environment; the rotated refresh token is written to the Keychain or a `0600` file that is git-ignored. Nothing secret is in the repo.
 
 ## Stack
