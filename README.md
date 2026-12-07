@@ -8,6 +8,10 @@ Turns PDFs (digital or scanned), Word files and Excel/CSV files into clean, stru
 
 *A real run on 1 November 2026. Left: a deliberately rough, image-only scan (tilted, speckled, with a smudge over the PO number). Right: the accounts-payable form filled from it, with the review copy's boxes. Red means a person must check it, amber means medium confidence. The smudged PO number was left blank and flagged, not guessed.*
 
+## Watch it work
+
+[Watch the demo (MP4, opens in GitHub's player)](docs/media/invoice-to-xero-demo.mp4): supplier invoices read by the AI and posted as draft bills in Xero's Demo Company, with doubtful ones held for review. Demo data only.
+
 ## How it works
 
 ```mermaid
